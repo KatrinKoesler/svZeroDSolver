@@ -46,9 +46,11 @@ void ChamberSphere::setup_dofs(DOFHandler& dofhandler) {
     internal_var_names.push_back(name);
   }
 
-  // The passive stress is the total minus the active one, and the active
-  // stress model may add more quantities that no equation reads back
-  std::list<std::string> output_var_names = {"passive_stress"};
+  // The passive stress is the total minus the active one, split into its
+  // elastic and viscous parts, and the active stress model may add more
+  // quantities that no equation reads back
+  std::list<std::string> output_var_names = {
+      "passive_stress", "passive_elastic_stress", "passive_viscous_stress"};
   for (const auto& name : active_stress_->extra_output_names()) {
     output_var_names.push_back(name);
   }
@@ -142,9 +144,8 @@ void ChamberSphere::update_solution(
   // spherical stress: material-dependent elastic term plus viscous damping
   const auto mat = material_->compute(radius, radius0);
 
-  const double C_val_visc = 2 * dradius_dt * eta *
-                            (2 * pow(radius0, 12) + pow(radius + radius0, 12)) /
-                            (pow(radius0, 2) * pow(radius + radius0, 11));
+  const double C_val_visc =
+      compute_viscous_stress(radius, radius0, dradius_dt, eta);
   const double dC_dy_visc =
       2 * dradius_dt * eta / pow(radius0, 2) -
       44 * dradius_dt * eta * pow(radius0, 10) / pow(radius + radius0, 12);
@@ -169,6 +170,13 @@ void ChamberSphere::update_solution(
   // active stress
   active_stress_->update_solution(system, global_eqn_ids, global_var_ids, y, dy,
                                   radius, radius0, activation_signal_);
+}
+
+double ChamberSphere::compute_viscous_stress(double radius, double radius0,
+                                             double dradius_dt, double eta) {
+  return 2 * dradius_dt * eta *
+         (2 * pow(radius0, 12) + pow(radius + radius0, 12)) /
+         (pow(radius0, 2) * pow(radius + radius0, 11));
 }
 
 double ChamberSphere::compute_prestretch(double reference_pressure,
@@ -260,7 +268,23 @@ void ChamberSphere::update_outputs(
   y[global_var_ids[base]] = y[global_var_ids[ActiveStress::STRESS_VAR]] -
                             y[global_var_ids[ActiveStress::TAU_VAR]];
 
-  active_stress_->update_outputs(y, ydot, global_var_ids, base + 1);
+  // Split of the passive stress into its elastic and viscous parts, evaluated
+  // relative to the unloaded configuration as in update_solution
+  const double radius0_loaded =
+      model->get_parameter_value(global_param_ids[ParamId::radius0]);
+  const double eta = model->get_parameter_value(global_param_ids[ParamId::eta]);
+  const double radius0 = radius0_loaded / prestretch_;
+  const double radius = y[global_var_ids[4]] + radius0_loaded - radius0;
+  const double dradius_dt = ydot[global_var_ids[4]];
+
+  // passive elastic stress
+  y[global_var_ids[base + 1]] = material_->compute(radius, radius0).C_val;
+
+  // passive viscous stress
+  y[global_var_ids[base + 2]] =
+      compute_viscous_stress(radius, radius0, dradius_dt, eta);
+
+  active_stress_->update_outputs(y, ydot, global_var_ids, base + 3);
 }
 
 void ChamberSphere::set_material(std::unique_ptr<SphereMaterial> m) {

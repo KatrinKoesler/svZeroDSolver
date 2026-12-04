@@ -176,6 +176,13 @@
  *
  * * `passive_stress` - Passive (elastic + viscous) stress
  * \f$S_\text{pas} = S - \tau\f$
+ * * `passive_elastic_stress` - Elastic part of the passive stress
+ * \f$S_\text{el}(r, r_0)\f$ (from the \ref SphereMaterial)
+ * * `passive_viscous_stress` - Viscous part of the passive stress
+ * \f$\eta \dot{C} (1 + 2 C^{-6})\f$
+ *
+ * At convergence, `passive_elastic_stress` + `passive_viscous_stress` =
+ * `passive_stress`.
  *
  * The `strain_dependent` active stress model adds `sigma_c`, `sigma_s`
  * and `e_s`. None of these appears in a governing equation.
@@ -283,6 +290,19 @@ class ChamberSphere : public Block {
    */
   double compute_prestretch(double reference_pressure, double radius0,
                             double thick0) const;
+
+  /**
+   * @brief Viscous part of the passive stress,
+   * \f$\eta \dot{C} (1 + 2 C^{-6})\f$
+   *
+   * @param radius Radius displacement \f$r\f$ relative to \f$r_0\f$
+   * @param radius0 Unloaded radius \f$r_0\f$
+   * @param dradius_dt Radial velocity \f$\dot{r}\f$
+   * @param eta Viscosity parameter \f$\eta\f$
+   * @return Viscous stress
+   */
+  static double compute_viscous_stress(double radius, double radius0,
+                                       double dradius_dt, double eta);
 
   double prestretch_ = 1.0;  // computed in update_constant
 
